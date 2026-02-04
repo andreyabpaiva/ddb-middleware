@@ -6,7 +6,7 @@ from src.communication.protocol import MessageProtocol
 from src.communication import message_types
 from src.database.mysql_connector import MySQLConnector
 from src.database.query_executor import QueryExecutor
-from src.database.replication import ReplicationManager
+from src.database.replication import ReplicationManager, ReplicationPoller
 from src.transaction.lock_manager import LockManager
 from src.transaction.transaction_manager import TransactionManager
 from src.transaction.two_phase_commit import TwoPhaseCommitCoordinator, TwoPhaseCommitParticipant
@@ -79,6 +79,13 @@ class Node:
         self.replication_manager = ReplicationManager(
             node_id=self.node_id,
             socket_client=self.socket_client
+        )
+
+        self.replication_poller = ReplicationPoller(
+            node_id=self.node_id,
+            db_connector=self.db_connector,
+            replication_manager=self.replication_manager,
+            all_nodes=self.all_nodes
         )
 
     def _init_transactions(self):
@@ -170,6 +177,8 @@ class Node:
 
         self.heartbeat_monitor.start(self.all_nodes)
 
+        self.replication_poller.start()
+
         self.logger.info(f"Node {self.node_id} started successfully")
         self.logger.info(f"Listening on port {self.node_config['port']}")
 
@@ -178,6 +187,8 @@ class Node:
         self.logger.info(f"Stopping node {self.node_id}...")
 
         self.heartbeat_monitor.stop()
+
+        self.replication_poller.stop()
 
         self.socket_server.stop()
 

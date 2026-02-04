@@ -1,3 +1,4 @@
 mysql-connector-python==8.0.33
 pymysql==1.0.3
 python-dotenv==1.0.0
+supervisor==4.2.5

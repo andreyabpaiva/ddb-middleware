@@ -26,8 +26,9 @@ class QueryExecutor:
         self.logger.info(f"Executing {query_type} query: {query[:100]}...")
 
         fetch_results = query_type == 'SELECT'
+        is_write = query_type in ('INSERT', 'UPDATE', 'DELETE')
 
-        success, result = self.db.execute_query(query, fetch=fetch_results)
+        success, result = self.db.execute_query(query, fetch=fetch_results, set_replicating=is_write)
 
         response = {
             'success': success,

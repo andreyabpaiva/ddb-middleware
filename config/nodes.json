@@ -2,29 +2,30 @@
   "nodes": [
     {
       "id": 1,
-      "ip": "middleware-node1",
+      "ip": "172.20.0.10",
       "port": 5001,
-      "mysql_host": "mysql-node1",
+      "mysql_host": "localhost",
       "mysql_port": 3306,
       "mysql_database": "ddb_node1"
     },
     {
       "id": 2,
-      "ip": "middleware-node2",
+      "ip": "172.20.0.11",
       "port": 5002,
-      "mysql_host": "mysql-node2",
+      "mysql_host": "localhost",
       "mysql_port": 3306,
       "mysql_database": "ddb_node2"
     },
     {
       "id": 3,
-      "ip": "middleware-node3",
+      "ip": "172.20.0.12",
       "port": 5003,
-      "mysql_host": "mysql-node3",
+      "mysql_host": "localhost",
       "mysql_port": 3306,
       "mysql_database": "ddb_node3"
     }
   ],
   "heartbeat_interval": 5,
-  "heartbeat_timeout": 15
+  "timeout": 15,
+  "checksum_algorithm": "sha256"
 }

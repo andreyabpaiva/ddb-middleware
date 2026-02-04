@@ -1,4 +1,5 @@
 import logging
+import time
 import mysql.connector
 from mysql.connector import pooling, Error
 from typing import Any, List, Tuple, Optional, Dict
@@ -30,27 +31,32 @@ class MySQLConnector:
 
         self._create_connection_pool()
 
-    def _create_connection_pool(self):
+    def _create_connection_pool(self, max_retries: int = 10, retry_delay: int = 3):
 
-        try:
-            self.connection_pool = pooling.MySQLConnectionPool(
-                pool_name=self.pool_name,
-                pool_size=self.pool_size,
-                pool_reset_session=True,
-                host=self.host,
-                port=self.port,
-                database=self.database,
-                user=self.user,
-                password=self.password,
-                charset='utf8mb4',
-                autocommit=False,
-                connect_timeout=10
-            )
-            self.logger.info(f"Connection pool created for {self.host}:{self.port}/{self.database}")
+        for attempt in range(1, max_retries + 1):
+            try:
+                self.connection_pool = pooling.MySQLConnectionPool(
+                    pool_name=self.pool_name,
+                    pool_size=self.pool_size,
+                    pool_reset_session=True,
+                    host=self.host,
+                    port=self.port,
+                    database=self.database,
+                    user=self.user,
+                    password=self.password,
+                    charset='utf8mb4',
+                    autocommit=False,
+                    connect_timeout=10
+                )
+                self.logger.info(f"Connection pool created for {self.host}:{self.port}/{self.database}")
+                return
 
-        except Error as e:
-            self.logger.error(f"Error creating connection pool: {e}")
-            raise
+            except Error as e:
+                self.logger.warning(f"Connection attempt {attempt}/{max_retries} failed: {e}")
+                if attempt == max_retries:
+                    self.logger.error(f"Failed to create connection pool after {max_retries} attempts")
+                    raise
+                time.sleep(retry_delay)
 
     def get_connection(self):
 
@@ -64,7 +70,8 @@ class MySQLConnector:
         self,
         query: str,
         params: Tuple = None,
-        fetch: bool = True
+        fetch: bool = True,
+        set_replicating: bool = False
     ) -> Tuple[bool, Any]:
 
         connection = None
@@ -73,6 +80,9 @@ class MySQLConnector:
         try:
             connection = self.get_connection()
             cursor = connection.cursor(dictionary=True)
+
+            if set_replicating:
+                cursor.execute("SET @_replicating = 1")
 
             if params:
                 cursor.execute(query, params)
@@ -99,6 +109,11 @@ class MySQLConnector:
             return False, str(e)
 
         finally:
+            if set_replicating and cursor:
+                try:
+                    cursor.execute("SET @_replicating = 0")
+                except Exception:
+                    pass
             if cursor:
                 cursor.close()
             if connection:

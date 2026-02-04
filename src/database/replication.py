@@ -1,4 +1,6 @@
 import logging
+import threading
+import time
 from typing import Dict, Any, List, Optional
 from src.communication.socket_client import SocketClient
 from src.communication.protocol import MessageProtocol
@@ -222,3 +224,90 @@ class ReplicationManager:
             'failed': failed,
             'success_rate': successful / total if total > 0 else 0.0
         }
+
+
+class ReplicationPoller:
+
+    def __init__(self, node_id: int, db_connector, replication_manager: ReplicationManager,
+                 all_nodes: List[Dict[str, Any]], poll_interval: int = 2):
+
+        self.node_id = node_id
+        self.db = db_connector
+        self.replication_manager = replication_manager
+        self.all_nodes = all_nodes
+        self.poll_interval = poll_interval
+        self.running = False
+        self.thread: Optional[threading.Thread] = None
+        self.logger = logging.getLogger(__name__)
+
+    def start(self):
+
+        self.running = True
+        self.thread = threading.Thread(target=self._poll_loop, daemon=True)
+        self.thread.start()
+        self.logger.info(f"Replication poller started on node {self.node_id}")
+
+    def stop(self):
+
+        self.running = False
+        if self.thread:
+            self.thread.join(timeout=5)
+        self.logger.info(f"Replication poller stopped on node {self.node_id}")
+
+    def _poll_loop(self):
+
+        while self.running:
+            try:
+                self._process_queue()
+            except Exception as e:
+                self.logger.error(f"Error in replication poller: {e}")
+            time.sleep(self.poll_interval)
+
+    def _process_queue(self):
+
+        success, entries = self.db.execute_query(
+            "SELECT id, query_text FROM replication_queue WHERE status = 'PENDING' ORDER BY id LIMIT 10",
+            fetch=True
+        )
+
+        if not success or not entries:
+            return
+
+        from src.utils.helpers import generate_transaction_id
+
+        for entry in entries:
+            entry_id = entry['id']
+            query_text = entry['query_text']
+
+            try:
+                transaction_id = generate_transaction_id()
+
+                result = self.replication_manager.replicate_query(
+                    query=query_text,
+                    transaction_id=transaction_id,
+                    target_nodes=self.all_nodes,
+                    wait_for_ack=True
+                )
+
+                new_status = 'DONE' if result['success'] else 'FAILED'
+                self.db.execute_query(
+                    "UPDATE replication_queue SET status = %s WHERE id = %s",
+                    params=(new_status, entry_id),
+                    fetch=False
+                )
+
+                if result['success']:
+                    self.logger.info(f"Replicated queue entry {entry_id} (txn {transaction_id})")
+                else:
+                    self.logger.warning(f"Replication failed for queue entry {entry_id}: {result['failed_nodes']}")
+
+            except Exception as e:
+                self.logger.error(f"Error processing queue entry {entry_id}: {e}")
+                try:
+                    self.db.execute_query(
+                        "UPDATE replication_queue SET status = 'FAILED' WHERE id = %s",
+                        params=(entry_id,),
+                        fetch=False
+                    )
+                except Exception:
+                    pass

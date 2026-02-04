@@ -1,8 +1,6 @@
 {
   "user": "ddb_user",
-  "password": "ddb_password",
+  "password": "ddbpass123",
   "charset": "utf8mb4",
-  "autocommit": false,
-  "connection_timeout": 10,
-  "pool_size": 5
+  "autocommit": false
 }
